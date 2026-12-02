@@ -230,6 +230,48 @@ void drawTable(const Game& game) {
   lastDrawnPhase = game.current_phase;
 }
 
+const unsigned long WARNING_MS = 1000;   // red status-line warning stays up this long
+
+// why an event was rejected; only called when !isLegal
+const char* warningText(const Game& game, Event event) {
+  if(game.current_phase == Phase::RoundOver || game.current_phase == Phase::Broke) {
+    return "Press knob to continue";
+  }
+
+  bool betting = (game.current_phase == Phase::Betting);   
+  switch(event) {
+    case Event::BetUp:   return betting ? "Can't bet more"   : "Bets locked mid-hand";   
+    case Event::BetDown: return betting ? "Min bet reached"  : "Bets locked mid-hand";
+    case Event::Deal:    return betting ? "Not enough money" : "Already dealt";
+    case Event::Hit:     return "Deal first";   
+    case Event::Stand:   return "Deal first";
+    case Event::Double:  return betting ? "Deal first" : "Can't double now";
+    case Event::Split:   return betting ? "Deal first" : "Can't split now";
+  }
+  return "Not now";   
+}
+
+// red status bar for WARNING_MS, then full redraw (blocks input meanwhile)
+void showWarning(const char* msg) {
+  tft.fillRect(0, 220, 320, 20, TFT_RED);
+  tft.setTextColor(TFT_WHITE, TFT_RED);
+  tft.setTextSize(2);
+  tft.setCursor(20, 220);
+  tft.print(msg);
+  delay(WARNING_MS);
+  drawTable(game);   // restore the table after the warning
+}
+
+// single entry point for input: play legal events, explain illegal ones
+void send(Event event) {
+  if(game.isLegal(event)) {
+    game.handleEvent(event);
+    drawTable(game);
+  } else {
+    showWarning(warningText(game, event));
+  }
+}
+
 // Serial debug input: + - n h s d p ('n' = Deal; the monitor sends newlines, so Enter can't be used)
 bool keyToEvent(char key, Event& out) {
   switch(key) {
@@ -266,34 +308,28 @@ void setup() {
   drawTable(game);
 }
 
-// input → Event → game.handleEvent → redraw; persist bankroll on change
+// input → Event → send; persist bankroll on change
 void loop() {
   Event turn;
   if(knobTurned(turn)) {
-    game.handleEvent(turn);
-    drawTable(game);
+    send(turn);
   }
 
   // press edge only (held = one event). updateButton goes first so && never skips it
   if(updateButton(knobButton) && knobButton.stableState == LOW) {
-    game.handleEvent(Event::Deal);
-    drawTable(game);
+    send(Event::Deal);
   }
   if(updateButton(hitButton) && hitButton.stableState == LOW) {
-    game.handleEvent(Event::Hit);
-    drawTable(game);
+    send(Event::Hit);
   }
   if(updateButton(standButton) && standButton.stableState == LOW) {
-    game.handleEvent(Event::Stand);
-    drawTable(game);
+    send(Event::Stand);
   }
   if(updateButton(doubleButton) && doubleButton.stableState == LOW) {
-    game.handleEvent(Event::Double);
-    drawTable(game);
+    send(Event::Double);
   }
   if(updateButton(splitButton) && splitButton.stableState == LOW) {
-    game.handleEvent(Event::Split);
-    drawTable(game);
+    send(Event::Split);
   }
 
   if(Serial.available() > 0) {
@@ -304,8 +340,7 @@ void loop() {
 
     Event event;
     if(keyToEvent(key, event)) {
-      game.handleEvent(event);
-      drawTable(game);
+      send(event);
     }
   }
 
