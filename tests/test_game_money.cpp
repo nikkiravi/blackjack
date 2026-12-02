@@ -115,7 +115,7 @@ void test_game_split_payouts() {
 }
 
 void test_game_broke() {
-    {   // losing the last $2 -> Broke instead of RoundOver
+    {   // losing the last $2 -> RoundOver first (results shown), then Deal -> Broke
         SeededRandomGenerator rng(42);
         Rules r;
         r.startingBankroll = 2;
@@ -124,7 +124,10 @@ void test_game_broke() {
         g.handleEvent(Event::Deal);
         g.handleEvent(Event::Stand);
         CHECK(g.bankroll == 0);
+        CHECK(g.current_phase == Phase::RoundOver);
+        g.handleEvent(Event::Deal);
         CHECK(g.current_phase == Phase::Broke);
+        CHECK(g.bankroll == 0);                       // reset only happens when leaving Broke
     }
     {   // Broke means "below minBet", not just zero: $1 left is still broke
         SeededRandomGenerator rng(42);
@@ -135,6 +138,8 @@ void test_game_broke() {
         g.handleEvent(Event::Deal);
         g.handleEvent(Event::Stand);
         CHECK(g.bankroll == 1);
+        CHECK(g.current_phase == Phase::RoundOver);
+        g.handleEvent(Event::Deal);
         CHECK(g.current_phase == Phase::Broke);
     }
     {   // exactly minBet left is NOT broke
@@ -147,6 +152,8 @@ void test_game_broke() {
         g.handleEvent(Event::Stand);
         CHECK(g.bankroll == 2);
         CHECK(g.current_phase == Phase::RoundOver);
+        g.handleEvent(Event::Deal);
+        CHECK(g.current_phase == Phase::Betting);
     }
     {   // Deal on the Broke screen resets to the starting bankroll and allows a new round
         SeededRandomGenerator rng(42);
@@ -155,7 +162,8 @@ void test_game_broke() {
         Game g(rng, r);
         stackShoe(g, {Rank::Ten, Rank::Ten, Rank::Seven, Rank::Nine});
         g.handleEvent(Event::Deal);
-        g.handleEvent(Event::Stand);                  // -> Broke
+        g.handleEvent(Event::Stand);                  // -> RoundOver
+        g.handleEvent(Event::Deal);                   // -> Broke
         g.handleEvent(Event::Deal);                   // reset
         CHECK(g.bankroll == 2);
         CHECK(g.current_phase == Phase::Betting);
