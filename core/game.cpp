@@ -36,12 +36,7 @@ void Game::settleRound(){
         bankroll += payout(result, ph.bet, rules); 
     }
 
-    // can't afford the minimum bet anymore -> Broke screen; otherwise show the results
-    if(bankroll < rules.minBet) {
-        current_phase = Phase::Broke;
-    } else {
-        current_phase = Phase::RoundOver;
-    }
+    current_phase = Phase::RoundOver;   // always show results; the Broke check happens on the next Deal
 }
 
 void Game::clampBet(){
@@ -153,6 +148,10 @@ void Game::handleEvent(Event event) {
                 }
             } 
             else if(current_phase == Phase::RoundOver) {
+                if(bankroll < rules.minBet) {   
+                    current_phase = Phase::Broke;
+                    break;
+                }
                 if(shoe.needsReshuffle(rules.penetrationPercent)){
                     shoe.shuffle(rng);            
                 }

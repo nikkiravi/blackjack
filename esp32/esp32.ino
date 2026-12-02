@@ -23,6 +23,7 @@ const int CARD_GAP = 10;      // between cards in a hand
 const int CARD_INSET = 3;     // card back edge to its border
 
 const unsigned long REVEAL_PAUSE_MS = 2000;   // final table shown before the result banner
+const unsigned long DEAL_STEP_MS = 1000;  // pause between each card dealt
 
 // debounced push button; INPUT_PULLUP, so LOW = pressed
 struct Button {
@@ -165,14 +166,36 @@ void drawResultBanner(const Game& game) {
   tft.setTextSize(2);
 }
 
+// replays the dealer's finished hand: hole card flips, then one card per DEAL_STEP_MS with a running total
+void revealDealer(const Hand& dealer) {
+  Hand shown;
+  shown.addCard(dealer.cards[0]);
+
+  for(size_t idx = 1; idx < dealer.cards.size(); idx++) {
+    shown.addCard(dealer.cards[idx]);
+
+    int cardX = 20 + static_cast<int>(idx) * (CARD_W + CARD_GAP);
+    drawCard(cardX, 20, dealer.cards[idx]);
+
+    tft.fillRect(20, 0, 200, 16, TFT_DARKGREEN);
+    tft.setCursor(20, 0);
+    tft.printf("DEALER  %d", shown.total());
+    delay(DEAL_STEP_MS);
+  }
+}
+
 // full redraw for the current phase (read-only view of the game)
 void drawTable(const Game& game) {
   tft.fillScreen(TFT_DARKGREEN);
   tft.setTextColor(TFT_WHITE, TFT_DARKGREEN);
   tft.setTextSize(2);
 
+  // first RoundOver draw only: core already finished the dealer, so the screen replays it
+  static Phase lastDrawnPhase = Phase::Betting;
+  bool revealing = (game.current_phase == Phase::RoundOver && lastDrawnPhase != Phase::RoundOver);
+
   // dealer: hole card hidden during PlayerTurn; nothing while betting
-  if(game.current_phase == Phase::PlayerTurn) {
+  if(game.current_phase == Phase::PlayerTurn || revealing) {
     tft.setCursor(20, 0);
     tft.printf("DEALER");
     drawCard(20, 20, game.dealer.cards[0]);
@@ -219,10 +242,10 @@ void drawTable(const Game& game) {
     case Phase::Broke:      tft.print("Bankrupt! Press to retry"); break;
   }
 
-  // banner drawn last (on top); pause only on the first RoundOver draw
-  static Phase lastDrawnPhase = Phase::Betting;
+  // banner drawn last (on top)
   if(game.current_phase == Phase::RoundOver) {
-    if(lastDrawnPhase != Phase::RoundOver) {
+    if(revealing) {
+      revealDealer(game.dealer);
       delay(REVEAL_PAUSE_MS);
     }
     drawResultBanner(game);
