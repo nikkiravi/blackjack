@@ -104,7 +104,69 @@ static std::string rankText(Rank rank){
   return "?";
 }
 
-// face-up card at (x, y) = top-left; suit shown by ink color only
+// heart centered on (cx, cy), ~w px: two circle bumps + a downward triangle
+void drawHeart(int cx, int cy, int w, uint16_t color) {
+  int r = w / 4;
+  tft.fillCircle(cx - r, cy - r, r, color);     // left bump
+  tft.fillCircle(cx + r, cy - r, r, color);     // right bump
+  tft.fillTriangle(cx - 2 * r, cy - r,          // top-left corner
+                   cx + 2 * r, cy - r,          // top-right corner
+                   cx,         cy + 2 * r,          // bottom point
+                   color);
+}
+
+// diamond centered on (cx, cy): two triangles sharing the side points; taller than wide
+void drawDiamond(int cx, int cy, int w, uint16_t color) {
+  int h  = w / 2;   // half height
+  int hw = w / 3;   // half width
+  tft.fillTriangle(cx,      cy - h,       // top point
+                   cx - hw, cy,           // left side point
+                   cx + hw, cy,           // right side point
+                   color);
+  tft.fillTriangle(cx - hw, cy,           // left side point
+                   cx + hw, cy,           // right side point
+                   cx,      cy + h,       // bottom point
+                   color);
+}
+
+// spade centered on (cx, cy): upward triangle on two bumps, plus a stem
+void drawSpade(int cx, int cy, int w, uint16_t color) {
+  int r = w / 4;
+  tft.fillCircle(cx - r, cy, r, color);         // left bump
+  tft.fillCircle(cx + r, cy, r, color);         // right bump
+  tft.fillTriangle(cx,         cy - 3 * r,      // top point
+                   cx - 2 * r, cy,              // base left
+                   cx + 2 * r, cy,              // base right
+                   color);
+  tft.fillTriangle(cx,         cy,              // stem top (hidden between the bumps)
+                   cx - r,     cy + 2 * r,      // stem bottom-left
+                   cx + r,     cy + 2 * r,      // stem bottom-right
+                   color);
+}
+
+// club centered on (cx, cy): three overlapping leaves plus the spade's stem
+void drawClub(int cx, int cy, int w, uint16_t color) {
+  int r = w / 4;
+  tft.fillCircle(cx,     cy - r - r / 2, r, color);   // top leaf: 1.5r up so all three overlap
+  tft.fillCircle(cx - r, cy,             r, color);   // left leaf
+  tft.fillCircle(cx + r, cy,             r, color);   // right leaf
+  tft.fillTriangle(cx,     cy,                  // stem top
+                   cx - r,     cy + 2 * r,      // stem bottom-left
+                   cx + r,     cy + 2 * r,      // stem bottom-right
+                   color);
+}
+
+// one place that maps a suit to its shape
+void drawSuit(int cx, int cy, int w, Suit suit, uint16_t color) {
+  switch(suit) {
+    case Suit::Hearts:   drawHeart(cx, cy, w, color); break;
+    case Suit::Diamonds: drawDiamond(cx, cy, w, color); break;
+    case Suit::Clubs:    drawClub(cx, cy, w, color); break;
+    case Suit::Spades:   drawSpade(cx, cy, w, color); break;
+  }
+}
+
+// face-up card at (x, y) = top-left: rank, small corner suit, big center suit
 void drawCard(int x, int y, const Card& card) {
   tft.fillRoundRect(x, y, CARD_W, CARD_H, CARD_RADIUS, TFT_WHITE);
 
@@ -116,6 +178,9 @@ void drawCard(int x, int y, const Card& card) {
   tft.setCursor(x + CARD_PAD, y + CARD_PAD);
   tft.print(rankText(card.rank).c_str());
   tft.drawRoundRect(x, y, CARD_W, CARD_H, CARD_RADIUS, TFT_DARKGREY);   // edge visible when cards overlap
+
+  drawSuit(x + 9,  y + 29, 10, card.suit, ink);   // corner
+  drawSuit(x + 25, y + 43, 18, card.suit, ink);   // center
 }
 
 // card spacing: normal gap, squeezed so `count` cards fit in maxWidth
