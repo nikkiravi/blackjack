@@ -21,9 +21,15 @@ const int CARD_RADIUS = 4;
 const int CARD_PAD = 4;       // card edge to rank text
 const int CARD_GAP = 10;      // between cards in a hand
 const int CARD_INSET = 3;     // card back edge to its border
+const int ROW_W = 300; // full-width row: 20px margin each side
 
 const unsigned long REVEAL_PAUSE_MS = 2000;   // final table shown before the result banner
 const unsigned long DEAL_STEP_MS = 1000;  // pause between each card dealt
+
+// player hand layout (px)
+const int HAND_X0      = 20;    // first hand
+const int HAND_SPACING = 150;   // between split hands
+const int CARDS_Y      = 124;   // cards row
 
 // debounced push button; INPUT_PULLUP, so LOW = pressed
 struct Button {
@@ -109,12 +115,24 @@ void drawCard(int x, int y, const Card& card) {
   tft.setTextSize(2);
   tft.setCursor(x + CARD_PAD, y + CARD_PAD);
   tft.print(rankText(card.rank).c_str());
+  tft.drawRoundRect(x, y, CARD_W, CARD_H, CARD_RADIUS, TFT_DARKGREY);   // edge visible when cards overlap
 }
 
-// cards left to right from (x, y)
-void drawHand(int x, int y, const Hand& hand) {
+// card spacing: normal gap, squeezed so `count` cards fit in maxWidth
+int cardStep(size_t count, int maxWidth) {
+  int step = CARD_W + CARD_GAP;
+  if(count < 2) {
+    return step;
+  }
+
+  int fit = (maxWidth - CARD_W) / static_cast<int>(count - 1);
+  return (fit < step) ? fit : step;
+}
+
+// cards left to right from (x, y), overlapping if needed to stay within maxWidth
+void drawHand(int x, int y, const Hand& hand, int maxWidth) {
   for(size_t idx = 0; idx < hand.cards.size(); idx++) {
-    int cardX = x + static_cast<int>(idx) * (CARD_W + CARD_GAP);
+    int cardX = x + static_cast<int>(idx) * cardStep(hand.cards.size(), maxWidth);
     drawCard(cardX, y, hand.cards[idx]);
   }
 }
@@ -127,9 +145,47 @@ void drawCardBack(int x, int y) {
                     CARD_RADIUS, TFT_WHITE);
 }
 
-// centered result banner; split rounds are judged by net money across all hands
+// per-hand result box over that hand's cards (split rounds only, so no blackjack)
+void drawHandResult(int x, int y, const PlayerHand& player_hand, const Game& game) {
+  Outcome outcome = handOutcome(player_hand.hand, game.dealer, true);
+  int net = payout(outcome, player_hand.bet, game.rules) - player_hand.bet;   
+
+  const char* word = "PUSH";
+  uint16_t color = TFT_WHITE;
+
+  if(player_hand.hand.isBust()) {
+    word = "BUST"; color = TFT_RED;
+  } else if(outcome == Outcome::Win) {
+    word = "WIN"; color = TFT_GREEN;
+  } else if(outcome == Outcome::Lose) {
+    word = "LOSE"; color = TFT_RED;
+  }
+
+  char money[12];
+  snprintf(money, sizeof(money), "%s$%d", net > 0 ? "+" : (net < 0 ? "-" : ""), abs(net));
+
+  tft.fillRoundRect(x, y, 140, CARD_H, 8, TFT_BLACK);
+  tft.drawRoundRect(x, y, 140, CARD_H, 8, color);   // border matches the result
+  tft.setTextColor(color, TFT_BLACK);
+  tft.setTextSize(2);
+  tft.setTextDatum(MC_DATUM);          // drawString x,y = text center
+  tft.drawString(word,  x + 70, y + 18);
+  tft.drawString(money, x + 70, y + 40);
+  tft.setTextDatum(TL_DATUM);          // restore default for drawTable
+}
+
+// centered result banner for a single hand; split rounds get per-hand boxes instead
 void drawResultBanner(const Game& game) {
   bool isSplit = game.player_hands.size() > 1;
+
+  if(isSplit) {
+    for(size_t idx = 0; idx < game.player_hands.size(); idx++) {
+      int handX = HAND_X0 + static_cast<int>(idx) * HAND_SPACING;
+      drawHandResult(handX, CARDS_Y, game.player_hands[idx], game);
+    }
+    return;
+  }
+
   bool anyBlackjack = false;
   int totalBet = 0;
   int totalBack = 0;
@@ -174,8 +230,8 @@ void revealDealer(const Hand& dealer) {
   for(size_t idx = 1; idx < dealer.cards.size(); idx++) {
     shown.addCard(dealer.cards[idx]);
 
-    int cardX = 20 + static_cast<int>(idx) * (CARD_W + CARD_GAP);
-    drawCard(cardX, 20, dealer.cards[idx]);
+    int cardX = 20 + static_cast<int>(idx) * cardStep(dealer.cards.size(), ROW_W);
+    drawCard(cardX, 20, dealer.cards[idx]);   // dealer row
 
     tft.fillRect(20, 0, 200, 16, TFT_DARKGREEN);
     tft.setCursor(20, 0);
@@ -203,18 +259,17 @@ void drawTable(const Game& game) {
   } else if(game.current_phase != Phase::Betting) {
     tft.setCursor(20, 0);
     tft.printf("DEALER  %d", game.dealer.total());
-    drawHand(20, 20, game.dealer);
+    drawHand(20, 20, game.dealer, ROW_W);
   }
 
   // player hands, side by side after a split (labels kept short to fit 150 px)
   const int totalY = 86;
   const int betY   = 104;
-  const int cardsY = 124;
 
   if(game.current_phase != Phase::Betting) {
     for(size_t idx = 0; idx < game.player_hands.size(); idx++) {
       const PlayerHand& player_hand = game.player_hands[idx];
-      int handX = 20 + static_cast<int>(idx) * 150;
+      int handX = HAND_X0 + static_cast<int>(idx) * HAND_SPACING;
 
       tft.setCursor(handX, totalY);
       tft.printf("TOTAL %d", player_hand.hand.total());
@@ -222,10 +277,11 @@ void drawTable(const Game& game) {
       tft.setCursor(handX, betY);
       tft.printf("BET $%d", player_hand.bet);
 
-      drawHand(handX, cardsY, player_hand.hand);
+      int handW = (game.player_hands.size() > 1) ? HAND_SPACING - CARD_GAP : ROW_W;   // full width if no split
+      drawHand(handX, CARDS_Y, player_hand.hand, handW);
 
       if(game.current_phase == Phase::PlayerTurn && idx == game.split_idx) {
-        tft.fillRect(handX, cardsY + CARD_H + 4, 140, 3, TFT_YELLOW);   // active hand
+        tft.fillRect(handX, CARDS_Y + CARD_H + 4, 140, 3, TFT_YELLOW);   // active hand
       }
     }
   }
@@ -320,7 +376,7 @@ void setup() {
   pinMode(knobButton.pin,  INPUT_PULLUP);   // KY-040 has no pull-up on SW
   Serial.println("Blackjack gadget started: press a button");
   tft.init();                      // also turns on the backlight (TFT_BL)
-  tft.setRotation(1);              // landscape 320x240; 3 = flipped
+  tft.setRotation(3);              // landscape 320x240, flipped to match how the screen is mounted
 
   // restore bankroll before the first draw; too little to bet → Broke screen
   game.bankroll = storage.loadBankroll(game.rules.startingBankroll);
