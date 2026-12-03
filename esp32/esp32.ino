@@ -23,6 +23,14 @@ const int CARD_GAP = 10;      // between cards in a hand
 const int CARD_INSET = 3;     // card back edge to its border
 const int ROW_W = 300; // full-width row: 20px margin each side
 
+// deck (top-right) stacked card backs, thinner as the shoe runs down
+const int DECK_X      = 270;
+const int DECK_Y      = 20;
+const int DECK_LAYERS = 5;    // full shoe
+const int DECK_OFFSET = 2;    // px between layers
+const int DEALER_W    = DECK_X - 20 - CARD_GAP;   // dealer row stops before the deck
+
+// timing constants (ms)
 const unsigned long REVEAL_PAUSE_MS = 2000;   // final table shown before the result banner
 const unsigned long DEAL_STEP_MS = 1000;  // pause between each card dealt
 
@@ -210,6 +218,17 @@ void drawCardBack(int x, int y) {
                     CARD_RADIUS, TFT_WHITE);
 }
 
+// shoe as stacked card backs: 1..DECK_LAYERS layers by cards remaining; back layer drawn first
+void drawDeck(const Shoe& shoe) {
+  int total = static_cast<int>(shoe.cards.size());
+  int remaining = static_cast<int>(shoe.remainingCards());
+  int layers = 1 + (remaining * (DECK_LAYERS - 1)) / total;   // multiply first: integer division
+
+  for(int idx = layers - 1; idx >= 0; idx--) {
+    drawCardBack(DECK_X + idx * DECK_OFFSET, DECK_Y + idx * DECK_OFFSET);
+  }
+}
+
 // per-hand result box over that hand's cards (split rounds only, so no blackjack)
 void drawHandResult(int x, int y, const PlayerHand& player_hand, const Game& game) {
   Outcome outcome = handOutcome(player_hand.hand, game.dealer, true);
@@ -295,7 +314,7 @@ void revealDealer(const Hand& dealer) {
   for(size_t idx = 1; idx < dealer.cards.size(); idx++) {
     shown.addCard(dealer.cards[idx]);
 
-    int cardX = 20 + static_cast<int>(idx) * cardStep(dealer.cards.size(), ROW_W);
+    int cardX = 20 + static_cast<int>(idx) * cardStep(dealer.cards.size(), DEALER_W);
     drawCard(cardX, 20, dealer.cards[idx]);   // dealer row
 
     tft.fillRect(20, 0, 200, 16, TFT_DARKGREEN);
@@ -311,6 +330,9 @@ void drawTable(const Game& game) {
   tft.setTextColor(TFT_WHITE, TFT_DARKGREEN);
   tft.setTextSize(2);
 
+  // stack of cards in the top-right corner, thinner as the shoe runs down
+  drawDeck(game.shoe);
+
   // first RoundOver draw only: core already finished the dealer, so the screen replays it
   static Phase lastDrawnPhase = Phase::Betting;
   bool revealing = (game.current_phase == Phase::RoundOver && lastDrawnPhase != Phase::RoundOver);
@@ -324,7 +346,7 @@ void drawTable(const Game& game) {
   } else if(game.current_phase != Phase::Betting) {
     tft.setCursor(20, 0);
     tft.printf("DEALER  %d", game.dealer.total());
-    drawHand(20, 20, game.dealer, ROW_W);
+    drawHand(20, 20, game.dealer, DEALER_W);
   }
 
   // player hands, side by side after a split (labels kept short to fit 150 px)
